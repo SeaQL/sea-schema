@@ -62,6 +62,19 @@ pub enum PgAttribute {
     AttNum,
 }
 
+#[derive(Debug, Iden)]
+enum PgConstraint {
+    Table,
+    #[iden = "conrelid"]
+    ConRelId,
+    #[iden = "conindid"]
+    ConIndId,
+    #[iden = "contype"]
+    ConType,
+    #[iden = "conname"]
+    ConName,
+}
+
 #[derive(Debug, Default)]
 pub struct UniqueIndexQueryResult {
     pub index_name: String,
@@ -69,6 +82,7 @@ pub struct UniqueIndexQueryResult {
     pub table_name: String,
     pub column_name: String,
     pub is_partial: bool,
+    pub constraint_name: Option<String>,
 }
 
 impl SchemaQueryBuilder {
@@ -86,7 +100,21 @@ impl SchemaQueryBuilder {
             .column((tbl, PgClass::RelName))
             .column((col, PgAttribute::AttName))
             .expr_as(Expr::col(PgIndex::IndPred).is_not_null(), partially)
+            .column((PgConstraint::Table, PgConstraint::ConName))
             .from(PgIndex::Table)
+            .left_join(
+                PgConstraint::Table,
+                Condition::all()
+                    .add(
+                        Expr::col((PgConstraint::Table, PgConstraint::ConRelId))
+                            .equals((PgIndex::Table, PgIndex::IndRelId)),
+                    )
+                    .add(
+                        Expr::col((PgConstraint::Table, PgConstraint::ConIndId))
+                            .equals((PgIndex::Table, PgIndex::IndexRelId)),
+                    )
+                    .add(Expr::col((PgConstraint::Table, PgConstraint::ConType)).eq("u")),
+            )
             .join_as(
                 JoinType::Join,
                 PgClass::Table,
@@ -153,6 +181,7 @@ impl From<SqlxRow> for UniqueIndexQueryResult {
             table_name: row.get(2),
             column_name: row.get(3),
             is_partial: row.get(4),
+            constraint_name: row.get(5),
         }
     }
 }

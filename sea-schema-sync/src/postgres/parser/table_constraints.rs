@@ -104,6 +104,7 @@ pub fn parse_table_constraint_query_results(
                 }
 
                 output.push(Constraint::Unique(Unique {
+                    constraint_name: Some(constraint_name.clone()),
                     name: constraint_name,
                     columns,
                     is_partial: false,

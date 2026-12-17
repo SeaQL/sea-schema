@@ -31,11 +31,7 @@ impl Iterator for UniqueIndexQueryResultParser {
         for result in self.results.by_ref() {
             if result.index_name != index_name {
                 self.curr = Some(result);
-                return Some(Unique {
-                    name: index_name,
-                    columns,
-                    is_partial,
-                });
+                break;
             }
 
             columns.push(result.column_name);
@@ -45,6 +41,7 @@ impl Iterator for UniqueIndexQueryResultParser {
             name: index_name,
             columns,
             is_partial,
+            constraint_name: result.constraint_name,
         })
     }
 }

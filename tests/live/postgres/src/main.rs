@@ -102,6 +102,15 @@ async fn main() {
         .map(|table| (table.info.name.clone(), table.clone()))
         .collect();
 
+    for (table, constraint_name) in [
+        ("fkey_parent_table", Some("idx-fkey_parent_table-u")),
+        ("fkey_parent_table_no_uniq", None),
+    ] {
+        let indexes = &map[table].unique_constraints;
+        assert_eq!(indexes.len(), 1);
+        assert_eq!(indexes[0].constraint_name.as_deref(), constraint_name);
+    }
+
     for tbl_create_stmt in tbl_create_stmts.into_iter() {
         let expected_sql = tbl_create_stmt.to_string(PostgresQueryBuilder);
         let tbl_name = match tbl_create_stmt.get_table_name() {
@@ -117,7 +126,7 @@ async fn main() {
         println!();
 
         if sql.starts_with(r#"CREATE TABLE "fkey_parent_table_no_uniq""#) {
-            // the fk promoted the unique index into constraint
+            // The writer renders the standalone unique index as a UNIQUE constraint.
             let expected_sql =
                 create_fkey_parent_no_uniq_table_rediscover().to_string(PostgresQueryBuilder);
             assert_eq!(expected_sql, sql);
