@@ -44,6 +44,7 @@ pub struct Unique {
     pub name: String,
     pub columns: Vec<String>,
     pub is_partial: bool,
+    pub constraint_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
