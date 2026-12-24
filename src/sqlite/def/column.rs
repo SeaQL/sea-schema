@@ -237,10 +237,11 @@ impl From<SqlxRow> for ForeignKeysInfo {
             seq: row.get(1),
             table: row.get(2),
             from: vec![row.get(3)],
+            // NULL when the foreign key refers to the parent's primary key implicitly,
+            // `get_foreign_keys` resolves the columns in that case
             to: {
-                // NULL when the foreign key refers to the parent's primary key implicitly
                 let to: Option<String> = row.get(4);
-                vec![to.unwrap_or_default()]
+                to.into_iter().collect()
             },
             on_update: {
                 let op: String = row.get(5);

@@ -23,7 +23,7 @@ async fn main() -> DiscoveryResult<()> {
 
     test_001().await?;
     test_002().await?;
-    test_003().await?;
+    test_foreign_key_references_implicit_primary_key().await?;
 
     Ok(())
 }
@@ -312,37 +312,51 @@ async fn test_002() -> DiscoveryResult<()> {
     Ok(())
 }
 
-async fn test_003() -> DiscoveryResult<()> {
+async fn test_foreign_key_references_implicit_primary_key() -> DiscoveryResult<()> {
     let url = std::env::var("DATABASE_URL_LIVE").unwrap_or_else(|_| "sqlite::memory:".to_owned());
 
     let connection = connect_sqlite(&url).await.unwrap();
 
-    // `REFERENCES <parent-table>` without columns maps to the parent's primary key
+    // `REFERENCES <parent-table>` without columns maps to the parent's primary key,
+    // while a reference to a column that is named "" is explicit
     for sql in [
-        "DROP TABLE IF EXISTS fk_shorthand_child",
-        "DROP TABLE IF EXISTS fk_shorthand_parent",
-        "CREATE TABLE fk_shorthand_parent (a integer NOT NULL, b integer NOT NULL, PRIMARY KEY (b, a))",
-        "CREATE TABLE fk_shorthand_child (id integer NOT NULL PRIMARY KEY, x integer, y integer, FOREIGN KEY (x, y) REFERENCES fk_shorthand_parent)",
+        r#"DROP TABLE IF EXISTS "fk_implicit""#,
+        r#"DROP TABLE IF EXISTS "fk_empty_name""#,
+        r#"DROP TABLE IF EXISTS "fk_parent""#,
+        r#"CREATE TABLE "fk_parent" ("a" integer NOT NULL, "b" integer NOT NULL, "" integer UNIQUE, PRIMARY KEY ("b", "a"))"#,
+        r#"CREATE TABLE "fk_implicit" ("id" integer NOT NULL PRIMARY KEY, "x" integer, "y" integer, FOREIGN KEY ("x", "y") REFERENCES "fk_parent")"#,
+        r#"CREATE TABLE "fk_empty_name" ("id" integer NOT NULL PRIMARY KEY, "x" integer, FOREIGN KEY ("x") REFERENCES "fk_parent" (""))"#,
     ] {
         execute_sqlite(&connection, sql).await.unwrap();
     }
 
     let schema = SchemaDiscovery::new(connection).discover().await?;
-    let table = schema
-        .tables
-        .iter()
-        .find(|table| table.name == "fk_shorthand_child")
-        .unwrap();
+    let create_table = |name: &str| {
+        let table = schema.tables.iter().find(|t| t.name == name).unwrap();
+        table.write().to_string(SqliteQueryBuilder)
+    };
 
     assert_eq!(
-        table.write().to_string(SqliteQueryBuilder),
+        create_table("fk_implicit"),
         [
-            r#"CREATE TABLE "fk_shorthand_child" ("#,
+            r#"CREATE TABLE "fk_implicit" ("#,
             r#""id" integer NOT NULL,"#,
             r#""x" integer,"#,
             r#""y" integer,"#,
             r#"PRIMARY KEY ("id"),"#,
-            r#"FOREIGN KEY ("x", "y") REFERENCES "fk_shorthand_parent" ("b", "a") ON DELETE NO ACTION ON UPDATE NO ACTION"#,
+            r#"FOREIGN KEY ("x", "y") REFERENCES "fk_parent" ("b", "a") ON DELETE NO ACTION ON UPDATE NO ACTION"#,
+            r#")"#,
+        ]
+        .join(" ")
+    );
+    assert_eq!(
+        create_table("fk_empty_name"),
+        [
+            r#"CREATE TABLE "fk_empty_name" ("#,
+            r#""id" integer NOT NULL,"#,
+            r#""x" integer,"#,
+            r#"PRIMARY KEY ("id"),"#,
+            r#"FOREIGN KEY ("x") REFERENCES "fk_parent" ("") ON DELETE NO ACTION ON UPDATE NO ACTION"#,
             r#")"#,
         ]
         .join(" ")
