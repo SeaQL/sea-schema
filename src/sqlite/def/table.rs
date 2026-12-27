@@ -194,9 +194,13 @@ impl TableDef {
             for row in conn.query_all(pk_query).await? {
                 to.push(ColumnInfo::to_column_def(row)?.name);
             }
-            if to.len() == foreign_key.from.len() {
-                foreign_key.to = to;
+            if to.len() != foreign_key.from.len() {
+                return Err(SqliteDiscoveryError::ForeignKeyMismatch {
+                    table: self.name.clone(),
+                    parent: foreign_key.table.clone(),
+                });
             }
+            foreign_key.to = to;
         }
 
         Ok(self)

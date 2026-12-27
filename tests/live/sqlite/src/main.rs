@@ -24,6 +24,7 @@ async fn main() -> DiscoveryResult<()> {
     test_001().await?;
     test_002().await?;
     test_foreign_key_references_implicit_primary_key().await?;
+    test_foreign_key_mismatch().await?;
 
     Ok(())
 }
@@ -361,6 +362,40 @@ async fn test_foreign_key_references_implicit_primary_key() -> DiscoveryResult<(
         ]
         .join(" ")
     );
+
+    Ok(())
+}
+
+async fn test_foreign_key_mismatch() -> DiscoveryResult<()> {
+    // The parent table is missing, has no primary key, or has a primary key with
+    // a different number of columns
+    for parent in [
+        None,
+        Some(r#"CREATE TABLE "fk_parent" ("a" integer)"#),
+        Some(r#"CREATE TABLE "fk_parent" ("a" integer, "b" integer, PRIMARY KEY ("a", "b"))"#),
+    ] {
+        let connection = connect_sqlite("sqlite::memory:").await.unwrap();
+
+        if let Some(sql) = parent {
+            execute_sqlite(&connection, sql).await.unwrap();
+        }
+        execute_sqlite(
+            &connection,
+            r#"CREATE TABLE "fk_child" ("x" integer REFERENCES "fk_parent")"#,
+        )
+        .await
+        .unwrap();
+
+        let error = SchemaDiscovery::new(connection)
+            .discover()
+            .await
+            .unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "Foreign Key Mismatch: fk_child does not match the primary key of fk_parent"
+        );
+    }
 
     Ok(())
 }
