@@ -14,6 +14,14 @@ pub enum SqliteDiscoveryError {
     ParseFloatError,
     /// The target index was not found
     IndexNotFound(String),
+    /// A foreign key refers to the primary key of its parent table implicitly,
+    /// but that primary key is missing or has a different number of columns
+    ForeignKeyMismatch {
+        /// The table that has the foreign key
+        table: String,
+        /// The parent table that the foreign key refers to
+        parent: String,
+    },
     /// The error as defined in [RusqliteError]
     RusqliteError(RusqliteError),
 }
@@ -44,6 +52,10 @@ impl std::fmt::Display for SqliteDiscoveryError {
             SqliteDiscoveryError::ParseIntError => write!(f, "Parse Integer Error"),
             SqliteDiscoveryError::ParseFloatError => write!(f, "Parse Float Error"),
             SqliteDiscoveryError::IndexNotFound(index) => write!(f, "Index Not Found: {index}"),
+            SqliteDiscoveryError::ForeignKeyMismatch { table, parent } => write!(
+                f,
+                "Foreign Key Mismatch: {table} does not match the primary key of {parent}"
+            ),
             SqliteDiscoveryError::RusqliteError(e) => write!(f, "Rusqlite Error: {e:?}"),
         }
     }

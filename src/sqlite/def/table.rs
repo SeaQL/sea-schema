@@ -8,7 +8,7 @@ use crate::sqlite::{
 };
 use crate::sqlx_types::SqlxRow;
 use sea_query::{
-    Alias, ColumnDef, Expr, ExprTrait, ForeignKey, Index, Keyword, Query, Table,
+    Alias, ColumnDef, Expr, ExprTrait, ForeignKey, Index, Keyword, Order, Query, Table,
     TableCreateStatement, Value,
 };
 
@@ -167,12 +167,41 @@ impl TableDef {
             if last_fk_id == Some(fk_id) {
                 let last_fk = self.foreign_keys.last_mut().unwrap();
                 last_fk.from.push(index_info.from.pop().unwrap());
-                last_fk.to.push(index_info.to.pop().unwrap());
+                last_fk.to.append(&mut index_info.to);
             } else {
                 self.foreign_keys.push(index_info);
             }
             last_fk_id = Some(fk_id);
         });
+
+        // `REFERENCES <parent-table>` without a column list refers to the
+        // primary key of the parent table, and SQLite reports `to` as NULL
+        for foreign_key in self.foreign_keys.iter_mut() {
+            if !foreign_key.to.is_empty() {
+                continue;
+            }
+
+            let pk_query = Query::select()
+                .expr(Expr::cust_with_values(
+                    "* FROM pragma_table_xinfo(?)",
+                    [foreign_key.table.as_str()],
+                ))
+                .and_where(Expr::col("pk").gt(0))
+                .order_by("pk", Order::Asc)
+                .to_owned();
+
+            let mut to = Vec::new();
+            for row in conn.query_all(pk_query).await? {
+                to.push(ColumnInfo::to_column_def(row)?.name);
+            }
+            if to.len() != foreign_key.from.len() {
+                return Err(SqliteDiscoveryError::ForeignKeyMismatch {
+                    table: self.name.clone(),
+                    parent: foreign_key.table.clone(),
+                });
+            }
+            foreign_key.to = to;
+        }
 
         Ok(self)
     }
