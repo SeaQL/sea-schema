@@ -65,9 +65,13 @@ impl SchemaDiscovery {
             .map(|enum_def| (enum_def.typename.clone(), enum_def.values.clone()))
             .collect();
 
+        let table_infos = self.discover_tables_with(conn)?;
+        let mut constraints = self.query_constraints_with(conn)?;
+
         let mut tables = Vec::new();
-        for table in self.discover_tables_with(conn)? {
-            tables.push(self.discover_table_with(conn, table, &enum_map)?);
+        for table in table_infos {
+            let constraints = constraints.remove(&table.name).unwrap_or_default();
+            tables.push(self.discover_table_with(conn, table, constraints, &enum_map)?);
         }
 
         Ok(Schema {
@@ -101,13 +105,16 @@ impl SchemaDiscovery {
         &self,
         conn: &C,
         info: TableInfo,
+        constraints: Vec<TableConstraintsQueryResult>,
         enums: &EnumVariantMap,
     ) -> Result<TableDef, RusqliteError> {
         let table = SeaRc::new(Alias::new(info.name.as_str()));
         let columns =
             self.discover_columns_with(conn, self.schema.clone(), table.clone(), enums)?;
-        let constraints =
-            self.discover_constraints_with(conn, self.schema.clone(), table.clone())?;
+        let constraints = parse_table_constraint_query_results(constraints);
+        constraints.iter().for_each(|_constraint| {
+            debug_print!("{:?}", _constraint);
+        });
         let (
             check_constraints,
             not_null_constraints,
@@ -165,33 +172,25 @@ impl SchemaDiscovery {
             .collect())
     }
 
-    fn discover_constraints_with<C: Connection>(
+    /// Returns the constraints of all tables, by table name. This isn't done per table because the
+    /// `information_schema` views scan every constraint in the database each time.
+    fn query_constraints_with<C: Connection>(
         &self,
         conn: &C,
-        schema: DynIden,
-        table: DynIden,
-    ) -> Result<Vec<Constraint>, RusqliteError> {
-        let rows = conn.query_all(
-            self.query
-                .query_table_constraints(schema.clone(), table.clone()),
-        )?;
+    ) -> Result<HashMap<String, Vec<TableConstraintsQueryResult>>, RusqliteError> {
+        let rows = conn.query_all(self.query.query_constraints(self.schema.clone()))?;
 
-        let results = rows
-            .into_iter()
-            .map(|row| {
-                let result: TableConstraintsQueryResult = row.into();
-                debug_print!("{:?}", result);
-                result
-            })
-            .collect();
+        let mut constraints: HashMap<String, Vec<TableConstraintsQueryResult>> = HashMap::new();
+        for row in rows {
+            let result: TableConstraintsQueryResult = row.into();
+            debug_print!("{:?}", result);
+            constraints
+                .entry(result.table_name.clone())
+                .or_default()
+                .push(result);
+        }
 
-        let results = parse_table_constraint_query_results(results);
-
-        results.iter().for_each(|_index| {
-            debug_print!("{:?}", _index);
-        });
-
-        Ok(results)
+        Ok(constraints)
     }
 
     fn discover_unique_indexes_with<C: Connection>(
