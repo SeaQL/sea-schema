@@ -78,6 +78,7 @@ async fn main() {
                 .table("fkey_parent_table_no_uniq")
                 .name("idx-fkey_parent_table_no_uniq-u")
                 .col("u")
+                .include("id")
                 .unique()
                 .to_string(PostgresQueryBuilder);
             sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -86,6 +87,14 @@ async fn main() {
                 .unwrap();
         }
     }
+
+    // `name` alone isn't unique, so this must not be discovered
+    sqlx::query(
+        r#"CREATE UNIQUE INDEX "idx-customer-expr" ON "customer" ("name", lower("notes"))"#,
+    )
+    .execute(&mut *executor)
+    .await
+    .unwrap();
 
     let schema_discovery = SchemaDiscovery::new(connection, "public");
 
