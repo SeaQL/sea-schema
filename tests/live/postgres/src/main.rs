@@ -161,14 +161,15 @@ async fn main() {
 async fn test_types_outside_search_path(url: &str) {
     let connection = setup(url, "sea-schema-types").await;
 
+    // The enum's name contains the schema prefix too, only the qualifier may be stripped.
     sqlx::raw_sql(
         r#"
         CREATE EXTENSION citext;
         CREATE SCHEMA app;
-        CREATE TYPE app."Mood" AS ENUM ('ok', 'bad');
+        CREATE TYPE app."app.Mood" AS ENUM ('ok', 'bad');
         CREATE TABLE app.note (
-            mood app."Mood",
-            moods app."Mood"[],
+            mood app."app.Mood",
+            moods app."app.Mood"[],
             tags varchar[],
             email public.citext
         );
@@ -179,7 +180,7 @@ async fn test_types_outside_search_path(url: &str) {
     .unwrap();
 
     let mood = Type::Enum(EnumDef {
-        typename: "Mood".to_owned(),
+        typename: "app.Mood".to_owned(),
         values: vec!["ok".to_owned(), "bad".to_owned()],
     });
     let array = |col_type| {

@@ -91,9 +91,9 @@ impl SchemaQueryBuilder {
             ])
             .expr(
                 // The type may be in a schema outside of the search_path. In that case regtype
-                // prints the schema as well, strip it.
+                // prints the schema as well, strip that leading qualifier only.
                 Expr::cust(
-                    "REPLACE((quote_ident(udt_schema) || '.' || quote_ident(udt_name))::regtype::text, quote_ident(udt_schema) || '.', '')",
+                    r#"regexp_replace((quote_ident(udt_schema) || '.' || quote_ident(udt_name))::regtype::text, '^("([^"]|"")*"|[^".]+)[.]', '')"#,
                 )
                 .binary(BinOper::As, Expr::col(UdtNameRegtype)),
             )
