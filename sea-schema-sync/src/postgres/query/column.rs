@@ -90,10 +90,12 @@ impl SchemaQueryBuilder {
                 ColumnsField::UdtName,
             ])
             .expr(
-                // The double quotes are required to correctly handle user types containing
-                // upper case letters.
-                Expr::expr(Expr::cust("CONCAT('\"', udt_name, '\"')::regtype").cast_as(Text))
-                    .binary(BinOper::As, Expr::col(UdtNameRegtype)),
+                // The type may be in a schema outside of the search_path. In that case regtype
+                // prints the schema as well, strip it.
+                Expr::cust(
+                    "REPLACE((quote_ident(udt_schema) || '.' || quote_ident(udt_name))::regtype::text, quote_ident(udt_schema) || '.', '')",
+                )
+                .binary(BinOper::As, Expr::col(UdtNameRegtype)),
             )
             .from((InformationSchema::Schema, InformationSchema::Columns))
             .and_where(Expr::col(ColumnsField::TableSchema).eq(schema.to_string()))
@@ -135,7 +137,5 @@ impl From<RusqliteRow> for ColumnQueryResult {
     }
 }
 
-#[derive(Iden)]
-struct Text;
 #[derive(Iden)]
 struct UdtNameRegtype;
