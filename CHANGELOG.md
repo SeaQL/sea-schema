@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
+## 0.19.0 - Pending
+
+### Enhancements
+
+* Postgres discover the columns, constraints and unique indexes of all tables with one query each https://github.com/SeaQL/sea-schema/pull/176
+
+### Breaking changes
+
+* Postgres `SchemaQueryBuilder::query_columns` selects the columns of all tables in the schema and no longer takes a table, `ColumnQueryResult` has a new field `table_name`
+* Postgres `SchemaQueryBuilder::query_table_constraints` and `query_table_unique_indexes` are replaced by `query_constraints` and `query_unique_indexes`, which select those of all tables in the schema
+* Postgres remove `Constraint::Unique`, unique constraints are discovered from the unique indexes
+
 ## 0.18.1 - 2026-07-01
 
 ### Bug Fixes

@@ -45,7 +45,9 @@ pub struct TableConstraintsQueryResult {
 }
 
 impl SchemaQueryBuilder {
-    pub fn query_table_constraints(&self, schema: DynIden, table: DynIden) -> SelectStatement {
+    /// Query the constraints of all tables in the schema, except for the unique constraints. Those
+    /// are covered by [`Self::query_unique_indexes`].
+    pub fn query_constraints(&self, schema: DynIden) -> SelectStatement {
         type Schema = InformationSchema;
         type Tcf = TableConstraintsField;
         type Cf = CheckConstraintsFields;
@@ -204,7 +206,12 @@ impl SchemaQueryBuilder {
             .and_where(
                 Expr::col((Schema::TableConstraints, Tcf::TableSchema)).eq(schema.to_string()),
             )
-            .and_where(Expr::col((Schema::TableConstraints, Tcf::TableName)).eq(table.to_string()))
+            .and_where(Expr::col((Schema::TableConstraints, Tcf::ConstraintType)).ne("UNIQUE"))
+            // Partitions inherit the constraint names, so joining by name multiplies their rows
+            .and_where(
+                Expr::col((Schema::TableConstraints, Tcf::TableName))
+                    .in_subquery(self.query_table_names(schema)),
+            )
             .cond_where(
                 Condition::any()
                     .add(Expr::col((rcsq, Kcuf::TableName)).is_null())

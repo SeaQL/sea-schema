@@ -1,20 +1,20 @@
 use crate::postgres::{def::*, query::UniqueIndexQueryResult};
 
-pub struct UniqueIndexQueryResultParser {
+pub struct UniqueIndexQueryResultParser<I> {
     curr: Option<UniqueIndexQueryResult>,
-    results: Box<dyn Iterator<Item = UniqueIndexQueryResult>>,
+    results: I,
 }
 
 pub fn parse_unique_index_query_results(
-    results: Box<dyn Iterator<Item = UniqueIndexQueryResult>>,
+    results: impl IntoIterator<Item = UniqueIndexQueryResult>,
 ) -> impl Iterator<Item = Unique> {
     UniqueIndexQueryResultParser {
         curr: None,
-        results,
+        results: results.into_iter(),
     }
 }
 
-impl Iterator for UniqueIndexQueryResultParser {
+impl<I: Iterator<Item = UniqueIndexQueryResult>> Iterator for UniqueIndexQueryResultParser<I> {
     type Item = Unique;
 
     fn next(&mut self) -> Option<Self::Item> {

@@ -91,26 +91,6 @@ pub fn parse_table_constraint_query_results(
                 }));
             }
 
-            "UNIQUE" => {
-                let mut columns = vec![result.column_name.unwrap()];
-
-                for result in results.by_ref() {
-                    if result.constraint_name != constraint_name {
-                        curr = Some(result);
-                        break;
-                    }
-
-                    columns.push(result.column_name.unwrap());
-                }
-
-                output.push(Constraint::Unique(Unique {
-                    constraint_name: Some(constraint_name.clone()),
-                    name: constraint_name,
-                    columns,
-                    is_partial: false,
-                }));
-            }
-
             _ => {
                 // FIXME: Invalid input error handling
             }

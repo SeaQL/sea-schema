@@ -51,6 +51,13 @@ impl SchemaQueryBuilder {
             )
             .take()
     }
+
+    pub(crate) fn query_table_names(&self, schema: DynIden) -> SelectStatement {
+        self.query_tables(schema)
+            .clear_selects()
+            .column(TablesFields::TableName)
+            .take()
+    }
 }
 
 #[cfg(feature = "sqlx-postgres")]
