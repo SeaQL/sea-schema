@@ -1,6 +1,6 @@
 use super::{InformationSchema, SchemaQueryBuilder};
 use crate::rusqlite_types::RusqliteRow;
-use sea_query::{BinOper, DynIden, Expr, ExprTrait, Iden, Query, SelectStatement};
+use sea_query::{BinOper, DynIden, Expr, ExprTrait, Iden, Order, Query, SelectStatement};
 
 #[derive(Debug, sea_query::Iden)]
 /// Ref: https://www.postgresql.org/docs/13/infoschema-columns.html
@@ -45,6 +45,7 @@ pub enum ColumnsField {
 
 #[derive(Debug, Default)]
 pub struct ColumnQueryResult {
+    pub table_name: String,
     pub column_name: String,
     pub column_type: String,
     pub column_default: Option<String>,
@@ -70,9 +71,11 @@ pub struct ColumnQueryResult {
 }
 
 impl SchemaQueryBuilder {
-    pub fn query_columns(&self, schema: DynIden, table: DynIden) -> SelectStatement {
+    /// Query the columns of all tables in the schema
+    pub fn query_columns(&self, schema: DynIden) -> SelectStatement {
         Query::select()
             .columns([
+                ColumnsField::TableName,
                 ColumnsField::ColumnName,
                 ColumnsField::DataType,
                 ColumnsField::ColumnDefault,
@@ -97,7 +100,11 @@ impl SchemaQueryBuilder {
             )
             .from((InformationSchema::Schema, InformationSchema::Columns))
             .and_where(Expr::col(ColumnsField::TableSchema).eq(schema.to_string()))
-            .and_where(Expr::col(ColumnsField::TableName).eq(table.to_string()))
+            // Other relations, like views, may have types that can't be resolved
+            .and_where(
+                Expr::col(ColumnsField::TableName).in_subquery(self.query_table_names(schema)),
+            )
+            .order_by(ColumnsField::OrdinalPosition, Order::Asc)
             .take()
     }
 }
@@ -108,22 +115,23 @@ impl From<RusqliteRow> for ColumnQueryResult {
         use crate::rusqlite_types::Row;
         let row = row.postgres();
         Self {
-            column_name: row.get(0),
-            column_type: row.get(1),
-            column_default: row.get(2),
-            column_generated: row.get(3),
-            is_nullable: row.get(4),
-            is_identity: row.get(5),
-            numeric_precision: row.get(6),
-            numeric_precision_radix: row.get(7),
-            numeric_scale: row.get(8),
-            character_maximum_length: row.get(9),
-            character_octet_length: row.get(10),
-            datetime_precision: row.get(11),
-            interval_type: row.get(12),
-            interval_precision: row.get(13),
-            udt_name: row.get(14),
-            udt_name_regtype: row.get(15),
+            table_name: row.get(0),
+            column_name: row.get(1),
+            column_type: row.get(2),
+            column_default: row.get(3),
+            column_generated: row.get(4),
+            is_nullable: row.get(5),
+            is_identity: row.get(6),
+            numeric_precision: row.get(7),
+            numeric_precision_radix: row.get(8),
+            numeric_scale: row.get(9),
+            character_maximum_length: row.get(10),
+            character_octet_length: row.get(11),
+            datetime_precision: row.get(12),
+            interval_type: row.get(13),
+            interval_precision: row.get(14),
+            udt_name: row.get(15),
+            udt_name_regtype: row.get(16),
         }
     }
 }

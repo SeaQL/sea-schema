@@ -9,7 +9,6 @@ use crate as sea_schema;
 pub enum Constraint {
     Check(Check),
     NotNull(NotNull),
-    Unique(Unique),
     PrimaryKey(PrimaryKey),
     References(References),
     Exclusion(Exclusion),

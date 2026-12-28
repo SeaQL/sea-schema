@@ -96,6 +96,15 @@ async fn main() {
     .await
     .unwrap();
 
+    // Views aren't discovered, so a type outside of the search_path must not fail the discovery
+    for sql in [
+        r#"CREATE SCHEMA "hidden""#,
+        r#"CREATE TYPE "hidden"."hidden_enum" AS ENUM ('a')"#,
+        r#"CREATE VIEW "hidden_enum_view" AS SELECT 'a'::"hidden"."hidden_enum" AS "col""#,
+    ] {
+        sqlx::query(sql).execute(&mut *executor).await.unwrap();
+    }
+
     let schema_discovery = SchemaDiscovery::new(connection, "public");
 
     let schema = schema_discovery

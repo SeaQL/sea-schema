@@ -90,7 +90,8 @@ pub struct UniqueIndexQueryResult {
 }
 
 impl SchemaQueryBuilder {
-    pub fn query_table_unique_indexes(&self, schema: DynIden, table: DynIden) -> SelectStatement {
+    /// Query the unique indexes of all tables in the schema
+    pub fn query_unique_indexes(&self, schema: DynIden) -> SelectStatement {
         let idx = "idx";
         let insp = "insp";
         let tbl = "tbl";
@@ -175,7 +176,6 @@ impl SchemaQueryBuilder {
                     .add(Expr::col((PgIndex::Table, PgIndex::IndIsPrimary)).eq(false))
                     // The columns alone are not unique if the index has an expression
                     .add(Expr::col((PgIndex::Table, PgIndex::IndExprs)).is_null())
-                    .add(Expr::col((tbl, PgClass::RelName)).eq(table.to_string()))
                     .add(Expr::col((tnsp, PgNamespace::NspName)).eq(schema.to_string())),
             )
             .order_by((PgIndex::Table, PgIndex::IndexRelId), Order::Asc)
