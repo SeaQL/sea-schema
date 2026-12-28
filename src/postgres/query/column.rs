@@ -69,6 +69,10 @@ pub struct ColumnQueryResult {
 
     pub udt_name: Option<String>,
     pub array_element_type: Option<String>,
+
+    pub table_schema: Option<String>,
+    /// The schema of the type, for an array also the one of its element type
+    pub udt_schema: Option<String>,
 }
 
 impl SchemaQueryBuilder {
@@ -95,6 +99,7 @@ impl SchemaQueryBuilder {
                 SubQueryStatement::from(Self::query_array_element_type()),
                 ArrayElementType,
             )
+            .columns([ColumnsField::TableSchema, ColumnsField::UdtSchema])
             .from((InformationSchema::Schema, InformationSchema::Columns))
             .and_where(Expr::col(ColumnsField::TableSchema).eq(schema.to_string()))
             .and_where(Expr::col(ColumnsField::TableName).eq(table.to_string()))
@@ -151,6 +156,8 @@ impl From<SqlxRow> for ColumnQueryResult {
             interval_precision: row.get(13),
             udt_name: row.get(14),
             array_element_type: row.get(15),
+            table_schema: row.get(16),
+            udt_schema: row.get(17),
         }
     }
 }

@@ -63,6 +63,13 @@ fn is_nextval_default(def_trim: &str) -> bool {
 }
 
 pub fn parse_column_type(result: &ColumnQueryResult, enums: &EnumVariantMap) -> ColumnType {
+    // `enums` only has the enums of the table's schema, one of another schema may have the same name
+    let no_enums = EnumVariantMap::new();
+    let enums = if result.udt_schema == result.table_schema {
+        enums
+    } else {
+        &no_enums
+    };
     let is_enum = result
         .udt_name
         .as_ref()

@@ -162,15 +162,19 @@ async fn test_types_outside_search_path(url: &str) {
     let connection = setup(url, "sea-schema-types").await;
 
     // The enum's name contains the schema prefix and quotes, it has to be reported as is.
+    // The one in `public` has the same name, its columns must not get the variants of the other.
     sqlx::raw_sql(
         r#"
         CREATE EXTENSION citext;
         CREATE SCHEMA app;
         CREATE TYPE app."app.""Mood""" AS ENUM ('ok', 'bad');
+        CREATE TYPE public."app.""Mood""" AS ENUM ('other');
         CREATE TABLE app.note (
             email public.citext,
             mood app."app.""Mood""",
             moods app."app.""Mood"""[],
+            public_mood public."app.""Mood""",
+            public_moods public."app.""Mood"""[],
             tags varchar[],
             codes char(3)[],
             times timetz[],
@@ -186,6 +190,7 @@ async fn test_types_outside_search_path(url: &str) {
         typename: r#"app."Mood""#.to_owned(),
         values: vec!["ok".to_owned(), "bad".to_owned()],
     });
+    let public_mood = Type::Unknown(r#"app."Mood""#.to_owned());
     let array = |col_type| {
         Type::Array(ArrayDef {
             col_type: Some(RcOrArc::new(col_type)),
@@ -212,6 +217,8 @@ async fn test_types_outside_search_path(url: &str) {
                 Type::Unknown("citext".to_owned()),
                 mood.clone(),
                 array(mood.clone()),
+                public_mood.clone(),
+                array(public_mood.clone()),
                 array(Type::Varchar(StringAttr::default())),
                 array(Type::Char(StringAttr::default())),
                 array(Type::TimeWithTimeZone(TimeAttr::default())),
