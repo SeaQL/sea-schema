@@ -11,10 +11,10 @@ use crate::postgres::query::{
 };
 use crate::{
     Connection,
-    sqlx_types::{PgPool, SqlxError},
+    sqlx_types::{PgPool, SqlxError, SqlxRow},
 };
-use sea_query::{Alias, DynIden, IntoIden, SeaRc};
-use std::collections::HashMap;
+use sea_query::{Alias, DynIden, IntoIden};
+use std::{collections::HashMap, fmt::Debug};
 
 mod executor;
 pub use executor::*;
@@ -65,10 +65,33 @@ impl SchemaDiscovery {
             .map(|enum_def| (enum_def.typename.clone(), enum_def.values.clone()))
             .collect();
 
-        let mut tables = Vec::new();
-        for table in self.discover_tables_with(conn).await? {
-            tables.push(self.discover_table_with(conn, table, &enum_map).await?);
-        }
+        // Not queried table by table, the `information_schema` views scan the whole database each time
+        let table_infos = self.discover_tables_with(conn).await?;
+        let mut columns = group_by_table(
+            conn.query_all(self.query.query_columns(self.schema.clone()))
+                .await?,
+            |column: &ColumnQueryResult| &column.table_name,
+        );
+        let mut constraints = group_by_table(
+            conn.query_all(self.query.query_constraints(self.schema.clone()))
+                .await?,
+            |constraint: &TableConstraintsQueryResult| &constraint.table_name,
+        );
+        let mut unique_indexes = group_by_table(
+            conn.query_all(self.query.query_unique_indexes(self.schema.clone()))
+                .await?,
+            |index: &UniqueIndexQueryResult| &index.table_name,
+        );
+
+        let tables = table_infos
+            .into_iter()
+            .map(|info| {
+                let columns = columns.remove(&info.name).unwrap_or_default();
+                let constraints = constraints.remove(&info.name).unwrap_or_default();
+                let unique_indexes = unique_indexes.remove(&info.name).unwrap_or_default();
+                parse_table(info, columns, constraints, unique_indexes, &enum_map)
+            })
+            .collect();
 
         Ok(Schema {
             schema: self.schema.to_string(),
@@ -97,136 +120,6 @@ impl SchemaDiscovery {
             .collect();
 
         Ok(tables)
-    }
-
-    async fn discover_table_with<C: Connection>(
-        &self,
-        conn: &C,
-        info: TableInfo,
-        enums: &EnumVariantMap,
-    ) -> Result<TableDef, SqlxError> {
-        let table = SeaRc::new(Alias::new(info.name.as_str()));
-        let columns = self
-            .discover_columns_with(conn, self.schema.clone(), table.clone(), enums)
-            .await?;
-        let constraints = self
-            .discover_constraints_with(conn, self.schema.clone(), table.clone())
-            .await?;
-        let (
-            check_constraints,
-            not_null_constraints,
-            primary_key_constraints,
-            reference_constraints,
-            exclusion_constraints,
-        ) = constraints.into_iter().fold(
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()),
-            |mut acc, constraint| {
-                match constraint {
-                    Constraint::Check(check) => acc.0.push(check),
-                    Constraint::NotNull(not_null) => acc.1.push(not_null),
-                    Constraint::Unique(_) => (),
-                    Constraint::PrimaryKey(primary_key) => acc.2.push(primary_key),
-                    Constraint::References(references) => acc.3.push(references),
-                    Constraint::Exclusion(exclusion) => acc.4.push(exclusion),
-                }
-                acc
-            },
-        );
-
-        let unique_constraints = self
-            .discover_unique_indexes_with(conn, self.schema.clone(), table.clone())
-            .await?;
-
-        Ok(TableDef {
-            info,
-            columns,
-            check_constraints,
-            not_null_constraints,
-            unique_constraints,
-            primary_key_constraints,
-            reference_constraints,
-            exclusion_constraints,
-        })
-    }
-
-    async fn discover_columns_with<C: Connection>(
-        &self,
-        conn: &C,
-        schema: DynIden,
-        table: DynIden,
-        enums: &EnumVariantMap,
-    ) -> Result<Vec<ColumnInfo>, SqlxError> {
-        let rows = conn
-            .query_all(self.query.query_columns(schema.clone(), table.clone()))
-            .await?;
-
-        Ok(rows
-            .into_iter()
-            .map(|row| {
-                let result: ColumnQueryResult = row.into();
-                debug_print!("{:?}", result);
-                let column = result.parse(enums);
-                debug_print!("{:?}", column);
-                column
-            })
-            .collect())
-    }
-
-    async fn discover_constraints_with<C: Connection>(
-        &self,
-        conn: &C,
-        schema: DynIden,
-        table: DynIden,
-    ) -> Result<Vec<Constraint>, SqlxError> {
-        let rows = conn
-            .query_all(
-                self.query
-                    .query_table_constraints(schema.clone(), table.clone()),
-            )
-            .await?;
-
-        let results = rows
-            .into_iter()
-            .map(|row| {
-                let result: TableConstraintsQueryResult = row.into();
-                debug_print!("{:?}", result);
-                result
-            })
-            .collect();
-
-        let results = parse_table_constraint_query_results(results);
-
-        results.iter().for_each(|_index| {
-            debug_print!("{:?}", _index);
-        });
-
-        Ok(results)
-    }
-
-    async fn discover_unique_indexes_with<C: Connection>(
-        &self,
-        conn: &C,
-        schema: DynIden,
-        table: DynIden,
-    ) -> Result<Vec<Unique>, SqlxError> {
-        let rows = conn
-            .query_all(
-                self.query
-                    .query_table_unique_indexes(schema.clone(), table.clone()),
-            )
-            .await?;
-
-        let results = rows.into_iter().map(|row| {
-            let result: UniqueIndexQueryResult = row.into();
-            debug_print!("{:?}", result);
-            result
-        });
-
-        Ok(parse_unique_index_query_results(Box::new(results))
-            .inspect(|_index| {
-                debug_print!("{:?}", _index);
-            })
-            .collect())
     }
 
     pub async fn discover_enums(&self) -> Result<Vec<EnumDef>, SqlxError> {
@@ -269,4 +162,58 @@ impl SchemaDiscovery {
             .map(|(typename, values)| EnumDef { values, typename })
             .collect())
     }
+}
+
+/// Groups the rows by table name, the rows of each table stay in order
+fn group_by_table<T: From<SqlxRow> + Debug>(
+    rows: Vec<SqlxRow>,
+    table_name: fn(&T) -> &str,
+) -> HashMap<String, Vec<T>> {
+    let mut tables: HashMap<String, Vec<T>> = HashMap::new();
+    for row in rows {
+        let result: T = row.into();
+        debug_print!("{:?}", result);
+        let table = table_name(&result);
+        if let Some(results) = tables.get_mut(table) {
+            results.push(result);
+        } else {
+            tables.insert(table.to_owned(), vec![result]);
+        }
+    }
+    tables
+}
+
+fn parse_table(
+    info: TableInfo,
+    columns: Vec<ColumnQueryResult>,
+    constraints: Vec<TableConstraintsQueryResult>,
+    unique_indexes: Vec<UniqueIndexQueryResult>,
+    enums: &EnumVariantMap,
+) -> TableDef {
+    let mut table = TableDef {
+        info,
+        columns: columns
+            .into_iter()
+            .map(|column| column.parse(enums))
+            .collect(),
+        check_constraints: Vec::new(),
+        not_null_constraints: Vec::new(),
+        unique_constraints: parse_unique_index_query_results(unique_indexes).collect(),
+        primary_key_constraints: Vec::new(),
+        reference_constraints: Vec::new(),
+        exclusion_constraints: Vec::new(),
+    };
+
+    for constraint in parse_table_constraint_query_results(constraints) {
+        match constraint {
+            Constraint::Check(check) => table.check_constraints.push(check),
+            Constraint::NotNull(not_null) => table.not_null_constraints.push(not_null),
+            Constraint::PrimaryKey(primary_key) => table.primary_key_constraints.push(primary_key),
+            Constraint::References(references) => table.reference_constraints.push(references),
+            Constraint::Exclusion(exclusion) => table.exclusion_constraints.push(exclusion),
+        }
+    }
+
+    debug_print!("{:?}", table);
+    table
 }

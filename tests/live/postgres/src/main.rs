@@ -81,6 +81,7 @@ async fn main() {
                 .table("fkey_parent_table_no_uniq")
                 .name("idx-fkey_parent_table_no_uniq-u")
                 .col("u")
+                .include("id")
                 .unique()
                 .to_string(PostgresQueryBuilder);
             sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -89,6 +90,26 @@ async fn main() {
                 .unwrap();
         }
     }
+
+    // `name` alone isn't unique, so this must not be discovered
+    sqlx::query(
+        r#"CREATE UNIQUE INDEX "idx-customer-expr" ON "customer" ("name", lower("notes"))"#,
+    )
+    .execute(&mut *executor)
+    .await
+    .unwrap();
+
+    // Views aren't discovered, so a type outside of the search_path must not fail the discovery
+    sqlx::raw_sql(
+        r#"
+        CREATE SCHEMA "hidden";
+        CREATE TYPE "hidden"."hidden_enum" AS ENUM ('a');
+        CREATE VIEW "hidden_enum_view" AS SELECT 'a'::"hidden"."hidden_enum" AS "col";
+        "#,
+    )
+    .execute(&mut *executor)
+    .await
+    .unwrap();
 
     let schema_discovery = SchemaDiscovery::new(connection, "public");
 

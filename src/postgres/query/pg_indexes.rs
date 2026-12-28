@@ -30,6 +30,10 @@ pub enum PgIndex {
     IndPred,
     #[iden = "indkey"]
     IndKey,
+    #[iden = "indnkeyatts"]
+    IndNKeyAtts,
+    #[iden = "indexprs"]
+    IndExprs,
 }
 
 #[derive(Debug, Iden)]
@@ -86,7 +90,8 @@ pub struct UniqueIndexQueryResult {
 }
 
 impl SchemaQueryBuilder {
-    pub fn query_table_unique_indexes(&self, schema: DynIden, table: DynIden) -> SelectStatement {
+    /// Query the unique indexes of all tables in the schema
+    pub fn query_unique_indexes(&self, schema: DynIden) -> SelectStatement {
         let idx = "idx";
         let insp = "insp";
         let tbl = "tbl";
@@ -154,14 +159,23 @@ impl SchemaQueryBuilder {
                     )
                     .take(),
                 "sub",
-                Expr::col((col, PgAttribute::AttNum))
-                    .eq(Expr::cust("pg_index.indkey[sub.subscript]")),
+                Condition::all()
+                    .add(
+                        Expr::col((col, PgAttribute::AttNum))
+                            .eq(Expr::cust("pg_index.indkey[sub.subscript]")),
+                    )
+                    // `INCLUDE` columns come after the key columns
+                    .add(
+                        Expr::col(("sub", "subscript"))
+                            .lt(Expr::col((PgIndex::Table, PgIndex::IndNKeyAtts))),
+                    ),
             )
             .cond_where(
                 Condition::all()
                     .add(Expr::col((PgIndex::Table, PgIndex::IndIsUnique)).eq(true))
                     .add(Expr::col((PgIndex::Table, PgIndex::IndIsPrimary)).eq(false))
-                    .add(Expr::col((tbl, PgClass::RelName)).eq(table.to_string()))
+                    // The columns alone are not unique if the index has an expression
+                    .add(Expr::col((PgIndex::Table, PgIndex::IndExprs)).is_null())
                     .add(Expr::col((tnsp, PgNamespace::NspName)).eq(schema.to_string())),
             )
             .order_by((PgIndex::Table, PgIndex::IndexRelId), Order::Asc)
