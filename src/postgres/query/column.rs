@@ -1,6 +1,8 @@
-use super::{InformationSchema, SchemaQueryBuilder};
+use super::{InformationSchema, PgCatalog, PgNamespace, PgType, SchemaQueryBuilder};
 use crate::sqlx_types::SqlxRow;
-use sea_query::{BinOper, DynIden, Expr, ExprTrait, Iden, Query, SelectStatement};
+use sea_query::{
+    DynIden, Expr, ExprTrait, Iden, JoinType, Query, SelectStatement, SubQueryStatement,
+};
 
 #[derive(Debug, sea_query::Iden)]
 /// Ref: https://www.postgresql.org/docs/13/infoschema-columns.html
@@ -66,7 +68,7 @@ pub struct ColumnQueryResult {
     pub interval_precision: Option<i32>,
 
     pub udt_name: Option<String>,
-    pub udt_name_regtype: Option<String>,
+    pub array_element_type: Option<String>,
 }
 
 impl SchemaQueryBuilder {
@@ -89,17 +91,40 @@ impl SchemaQueryBuilder {
                 ColumnsField::IntervalPrecision,
                 ColumnsField::UdtName,
             ])
-            .expr(
-                // The type may be in a schema outside of the search_path. In that case regtype
-                // prints the schema as well, strip that leading qualifier only.
-                Expr::cust(
-                    r#"regexp_replace((quote_ident(udt_schema) || '.' || quote_ident(udt_name))::regtype::text, '^("([^"]|"")*"|[^".]+)[.]', '')"#,
-                )
-                .binary(BinOper::As, Expr::col(UdtNameRegtype)),
+            .expr_as(
+                SubQueryStatement::from(Self::query_array_element_type()),
+                ArrayElementType,
             )
             .from((InformationSchema::Schema, InformationSchema::Columns))
             .and_where(Expr::col(ColumnsField::TableSchema).eq(schema.to_string()))
             .and_where(Expr::col(ColumnsField::TableName).eq(table.to_string()))
+            .take()
+    }
+
+    /// The unqualified name of the element type, if the type of the column is an array
+    fn query_array_element_type() -> SelectStatement {
+        Query::select()
+            .column((ElementType, PgType::TypeName))
+            .from((PgCatalog::Schema, PgType::Table))
+            .inner_join(
+                (PgCatalog::Schema, PgNamespace::Table),
+                Expr::col((PgNamespace::Table, PgNamespace::Oid))
+                    .equals((PgType::Table, PgType::TypeNamespace)),
+            )
+            .join_as(
+                JoinType::InnerJoin,
+                (PgCatalog::Schema, PgType::Table),
+                ElementType,
+                Expr::col((ElementType, PgType::Oid)).equals((PgType::Table, PgType::TypeElement)),
+            )
+            .and_where(
+                Expr::col((PgNamespace::Table, PgNamespace::NspName))
+                    .equals((InformationSchema::Columns, ColumnsField::UdtSchema)),
+            )
+            .and_where(
+                Expr::col((PgType::Table, PgType::TypeName))
+                    .equals((InformationSchema::Columns, ColumnsField::UdtName)),
+            )
             .take()
     }
 }
@@ -125,7 +150,7 @@ impl From<SqlxRow> for ColumnQueryResult {
             interval_type: row.get(12),
             interval_precision: row.get(13),
             udt_name: row.get(14),
-            udt_name_regtype: row.get(15),
+            array_element_type: row.get(15),
         }
     }
 }
@@ -138,4 +163,7 @@ impl From<SqlxRow> for ColumnQueryResult {
 }
 
 #[derive(Iden)]
-struct UdtNameRegtype;
+struct ArrayElementType;
+
+#[derive(Iden)]
+struct ElementType;

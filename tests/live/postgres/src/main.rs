@@ -1,6 +1,6 @@
 use pretty_assertions::assert_eq;
 use sea_schema::postgres::{
-    def::{ArrayDef, EnumDef, StringAttr, TableDef, Type},
+    def::{ArrayDef, EnumDef, StringAttr, TableDef, TimeAttr, Type},
     discovery::SchemaDiscovery,
 };
 use sea_schema::sea_query::TableRef;
@@ -161,17 +161,20 @@ async fn main() {
 async fn test_types_outside_search_path(url: &str) {
     let connection = setup(url, "sea-schema-types").await;
 
-    // The enum's name contains the schema prefix too, only the qualifier may be stripped.
+    // The enum's name contains the schema prefix and quotes, it has to be reported as is.
     sqlx::raw_sql(
         r#"
         CREATE EXTENSION citext;
         CREATE SCHEMA app;
-        CREATE TYPE app."app.Mood" AS ENUM ('ok', 'bad');
+        CREATE TYPE app."app.""Mood""" AS ENUM ('ok', 'bad');
         CREATE TABLE app.note (
-            mood app."app.Mood",
-            moods app."app.Mood"[],
+            email public.citext,
+            mood app."app.""Mood""",
+            moods app."app.""Mood"""[],
             tags varchar[],
-            email public.citext
+            codes char(3)[],
+            times timetz[],
+            timestamps timestamptz[]
         );
         "#,
     )
@@ -180,7 +183,7 @@ async fn test_types_outside_search_path(url: &str) {
     .unwrap();
 
     let mood = Type::Enum(EnumDef {
-        typename: "app.Mood".to_owned(),
+        typename: r#"app."Mood""#.to_owned(),
         values: vec!["ok".to_owned(), "bad".to_owned()],
     });
     let array = |col_type| {
@@ -189,7 +192,7 @@ async fn test_types_outside_search_path(url: &str) {
         })
     };
 
-    for search_path in ["public", "app"] {
+    for search_path in ["app", "public"] {
         let options = connection
             .connect_options()
             .as_ref()
@@ -206,10 +209,13 @@ async fn test_types_outside_search_path(url: &str) {
         assert_eq!(
             types,
             [
+                Type::Unknown("citext".to_owned()),
                 mood.clone(),
                 array(mood.clone()),
                 array(Type::Varchar(StringAttr::default())),
-                Type::Unknown("citext".to_owned()),
+                array(Type::Char(StringAttr::default())),
+                array(Type::TimeWithTimeZone(TimeAttr::default())),
+                array(Type::TimestampWithTimeZone(TimeAttr::default())),
             ]
         );
     }

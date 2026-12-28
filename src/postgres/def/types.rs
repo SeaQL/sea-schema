@@ -169,14 +169,16 @@ impl Type {
             "bigserial" | "serial8" => Type::BigSerial,
             "money" => Type::Money,
             "character varying" | "varchar" => Type::Varchar(StringAttr::default()),
-            "character" | "char" => Type::Char(StringAttr::default()),
+            "character" | "char" | "bpchar" => Type::Char(StringAttr::default()),
             "text" => Type::Text,
             "bytea" => Type::Bytea,
             "timestamp" | "timestamp without time zone" => Type::Timestamp(TimeAttr::default()),
-            "timestamp with time zone" => Type::TimestampWithTimeZone(TimeAttr::default()),
+            "timestamp with time zone" | "timestamptz" => {
+                Type::TimestampWithTimeZone(TimeAttr::default())
+            }
             "date" => Type::Date,
             "time" | "time without time zone" => Type::Time(TimeAttr::default()),
-            "time with time zone" => Type::TimeWithTimeZone(TimeAttr::default()),
+            "time with time zone" | "timetz" => Type::TimeWithTimeZone(TimeAttr::default()),
             "interval" => Type::Interval(IntervalAttr::default()),
             "boolean" | "bool" => Type::Boolean,
             "point" => Type::Point,

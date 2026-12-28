@@ -97,7 +97,7 @@ pub fn parse_column_type(result: &ColumnQueryResult, enums: &EnumVariantMap) -> 
         ctype = parse_enum_attributes(result.udt_name.as_deref(), ctype, enums);
     }
     if ctype.has_array_attr() {
-        ctype = parse_array_attributes(result.udt_name_regtype.as_deref(), ctype, enums);
+        ctype = parse_array_attributes(result.array_element_type.as_deref(), ctype, enums);
     }
     #[cfg(feature = "postgres-vector")]
     if ctype.has_vector_attr() {
@@ -235,16 +235,15 @@ pub fn parse_enum_attributes(
 }
 
 pub fn parse_array_attributes(
-    udt_name_regtype: Option<&str>,
+    array_element_type: Option<&str>,
     mut ctype: ColumnType,
     enums: &EnumVariantMap,
 ) -> ColumnType {
     match ctype {
         Type::Array(ref mut def) => {
-            def.col_type = match udt_name_regtype {
-                None => panic!("parse_array_attributes(_) received an empty udt_name_regtype"),
+            def.col_type = match array_element_type {
+                None => panic!("parse_array_attributes(_) received an empty array_element_type"),
                 Some(typename) => {
-                    let typename = &typename.replacen('"', "", 2).replacen("[]", "", 1);
                     let arr_col_type = if let Some(variants) = enums.get(typename) {
                         Type::Enum(EnumDef {
                             typename: typename.to_string(),
