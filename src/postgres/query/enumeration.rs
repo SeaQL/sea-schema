@@ -18,6 +18,8 @@ pub enum PgType {
     Oid,
     #[iden = "typnamespace"]
     TypeNamespace,
+    #[iden = "typelem"]
+    TypeElement,
 }
 
 #[derive(Debug, sea_query::Iden)]

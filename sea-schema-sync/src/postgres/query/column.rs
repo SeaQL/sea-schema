@@ -1,6 +1,8 @@
-use super::{InformationSchema, SchemaQueryBuilder};
+use super::{InformationSchema, PgCatalog, PgNamespace, PgType, SchemaQueryBuilder};
 use crate::rusqlite_types::RusqliteRow;
-use sea_query::{BinOper, DynIden, Expr, ExprTrait, Iden, Order, Query, SelectStatement};
+use sea_query::{
+    DynIden, Expr, ExprTrait, Iden, JoinType, Order, Query, SelectStatement, SubQueryStatement,
+};
 
 #[derive(Debug, sea_query::Iden)]
 /// Ref: https://www.postgresql.org/docs/13/infoschema-columns.html
@@ -67,7 +69,11 @@ pub struct ColumnQueryResult {
     pub interval_precision: Option<i32>,
 
     pub udt_name: Option<String>,
-    pub udt_name_regtype: Option<String>,
+    pub array_element_type: Option<String>,
+
+    pub table_schema: Option<String>,
+    /// The schema of the type, for an array also the one of its element type
+    pub udt_schema: Option<String>,
 }
 
 impl SchemaQueryBuilder {
@@ -92,19 +98,45 @@ impl SchemaQueryBuilder {
                 ColumnsField::IntervalPrecision,
                 ColumnsField::UdtName,
             ])
-            .expr(
-                // The double quotes are required to correctly handle user types containing
-                // upper case letters.
-                Expr::expr(Expr::cust("CONCAT('\"', udt_name, '\"')::regtype").cast_as(Text))
-                    .binary(BinOper::As, Expr::col(UdtNameRegtype)),
+            .expr_as(
+                SubQueryStatement::from(Self::query_array_element_type()),
+                ArrayElementType,
             )
+            .columns([ColumnsField::TableSchema, ColumnsField::UdtSchema])
             .from((InformationSchema::Schema, InformationSchema::Columns))
             .and_where(Expr::col(ColumnsField::TableSchema).eq(schema.to_string()))
-            // Other relations, like views, may have types that can't be resolved
+            // Other relations, like views, are not discovered
             .and_where(
                 Expr::col(ColumnsField::TableName).in_subquery(self.query_table_names(schema)),
             )
             .order_by(ColumnsField::OrdinalPosition, Order::Asc)
+            .take()
+    }
+
+    /// The unqualified name of the element type, if the type of the column is an array
+    fn query_array_element_type() -> SelectStatement {
+        Query::select()
+            .column((ElementType, PgType::TypeName))
+            .from((PgCatalog::Schema, PgType::Table))
+            .inner_join(
+                (PgCatalog::Schema, PgNamespace::Table),
+                Expr::col((PgNamespace::Table, PgNamespace::Oid))
+                    .equals((PgType::Table, PgType::TypeNamespace)),
+            )
+            .join_as(
+                JoinType::InnerJoin,
+                (PgCatalog::Schema, PgType::Table),
+                ElementType,
+                Expr::col((ElementType, PgType::Oid)).equals((PgType::Table, PgType::TypeElement)),
+            )
+            .and_where(
+                Expr::col((PgNamespace::Table, PgNamespace::NspName))
+                    .equals((InformationSchema::Columns, ColumnsField::UdtSchema)),
+            )
+            .and_where(
+                Expr::col((PgType::Table, PgType::TypeName))
+                    .equals((InformationSchema::Columns, ColumnsField::UdtName)),
+            )
             .take()
     }
 }
@@ -131,7 +163,9 @@ impl From<RusqliteRow> for ColumnQueryResult {
             interval_type: row.get(13),
             interval_precision: row.get(14),
             udt_name: row.get(15),
-            udt_name_regtype: row.get(16),
+            array_element_type: row.get(16),
+            table_schema: row.get(17),
+            udt_schema: row.get(18),
         }
     }
 }
@@ -144,6 +178,7 @@ impl From<RusqliteRow> for ColumnQueryResult {
 }
 
 #[derive(Iden)]
-struct Text;
+struct ArrayElementType;
+
 #[derive(Iden)]
-struct UdtNameRegtype;
+struct ElementType;

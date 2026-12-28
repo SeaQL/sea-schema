@@ -1,9 +1,12 @@
 use pretty_assertions::assert_eq;
-use sea_schema::postgres::{def::TableDef, discovery::SchemaDiscovery};
+use sea_schema::postgres::{
+    def::{ArrayDef, EnumDef, StringAttr, TableDef, TimeAttr, Type},
+    discovery::SchemaDiscovery,
+};
 use sea_schema::sea_query::TableRef;
 use sea_schema::sea_query::{
-    ColumnDef, ColumnType, Expr, ForeignKey, ForeignKeyAction, Index, PostgresQueryBuilder, Table,
-    TableCreateStatement, TableName, extension::postgres::Type,
+    ColumnDef, ColumnType, Expr, ForeignKey, ForeignKeyAction, Index, PostgresQueryBuilder,
+    RcOrArc, Table, TableCreateStatement, TableName, extension::postgres::Type as PgType,
 };
 use sqlx::{PgPool, Pool, Postgres};
 use std::collections::HashMap;
@@ -27,7 +30,7 @@ async fn main() {
         .await
         .unwrap();
 
-    let create_enum_stmt = Type::create()
+    let create_enum_stmt = PgType::create()
         .as_enum("crazy_enum")
         .values(vec![
             "Astro0%00%8987,.!@#$%^&*()_-+=[]{}\\|.<>/? ``",
@@ -172,6 +175,78 @@ async fn main() {
     dbg!(&enum_create_statements);
 
     assert_eq!(create_enum_stmt, enum_create_statements[0]);
+
+    test_types_outside_search_path(&url).await;
+}
+
+async fn test_types_outside_search_path(url: &str) {
+    let connection = setup(url, "sea-schema-types").await;
+
+    // The enum's name contains the schema prefix and quotes, it has to be reported as is.
+    // The one in `public` has the same name, its columns must not get the variants of the other.
+    sqlx::raw_sql(
+        r#"
+        CREATE EXTENSION citext;
+        CREATE SCHEMA app;
+        CREATE TYPE app."app.""Mood""" AS ENUM ('ok', 'bad');
+        CREATE TYPE public."app.""Mood""" AS ENUM ('other');
+        CREATE TABLE app.note (
+            email public.citext,
+            mood app."app.""Mood""",
+            moods app."app.""Mood"""[],
+            public_mood public."app.""Mood""",
+            public_moods public."app.""Mood"""[],
+            tags varchar[],
+            codes char(3)[],
+            times timetz[],
+            timestamps timestamptz[]
+        );
+        "#,
+    )
+    .execute(&connection)
+    .await
+    .unwrap();
+
+    let mood = Type::Enum(EnumDef {
+        typename: r#"app."Mood""#.to_owned(),
+        values: vec!["ok".to_owned(), "bad".to_owned()],
+    });
+    let public_mood = Type::Unknown(r#"app."Mood""#.to_owned());
+    let array = |col_type| {
+        Type::Array(ArrayDef {
+            col_type: Some(RcOrArc::new(col_type)),
+        })
+    };
+
+    for search_path in ["app", "public"] {
+        let options = connection
+            .connect_options()
+            .as_ref()
+            .clone()
+            .options([("search_path", search_path)]);
+        let pool = PgPool::connect_with(options).await.unwrap();
+        let schema = SchemaDiscovery::new(pool, "app").discover().await.unwrap();
+        let types: Vec<Type> = schema.tables[0]
+            .columns
+            .iter()
+            .map(|column| column.col_type.clone())
+            .collect();
+
+        assert_eq!(
+            types,
+            [
+                Type::Unknown("citext".to_owned()),
+                mood.clone(),
+                array(mood.clone()),
+                public_mood.clone(),
+                array(public_mood.clone()),
+                array(Type::Varchar(StringAttr::default())),
+                array(Type::Char(StringAttr::default())),
+                array(Type::TimeWithTimeZone(TimeAttr::default())),
+                array(Type::TimestampWithTimeZone(TimeAttr::default())),
+            ]
+        );
+    }
 }
 
 async fn setup(base_url: &str, db_name: &str) -> Pool<Postgres> {
