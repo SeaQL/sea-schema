@@ -167,16 +167,18 @@ impl SchemaDiscovery {
 /// Groups the rows by table name, the rows of each table stay in order
 fn group_by_table<T: From<SqlxRow> + Debug>(
     rows: Vec<SqlxRow>,
-    table_name: fn(&T) -> &String,
+    table_name: fn(&T) -> &str,
 ) -> HashMap<String, Vec<T>> {
     let mut tables: HashMap<String, Vec<T>> = HashMap::new();
     for row in rows {
         let result: T = row.into();
         debug_print!("{:?}", result);
-        tables
-            .entry(table_name(&result).clone())
-            .or_default()
-            .push(result);
+        let table = table_name(&result);
+        if let Some(results) = tables.get_mut(table) {
+            results.push(result);
+        } else {
+            tables.insert(table.to_owned(), vec![result]);
+        }
     }
     tables
 }
@@ -196,8 +198,7 @@ fn parse_table(
             .collect(),
         check_constraints: Vec::new(),
         not_null_constraints: Vec::new(),
-        unique_constraints: parse_unique_index_query_results(Box::new(unique_indexes.into_iter()))
-            .collect(),
+        unique_constraints: parse_unique_index_query_results(unique_indexes).collect(),
         primary_key_constraints: Vec::new(),
         reference_constraints: Vec::new(),
         exclusion_constraints: Vec::new(),
