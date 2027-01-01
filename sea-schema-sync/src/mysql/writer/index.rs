@@ -15,14 +15,10 @@ impl IndexInfo {
         }
         for part in self.parts.iter() {
             let pre = part.sub_part;
-            let ord = if self.parts.len() == 1 {
-                match part.order {
-                    IndexOrder::Ascending => None,
-                    IndexOrder::Descending => Some(sea_query::IndexOrder::Desc),
-                    IndexOrder::Unordered => None,
-                }
-            } else {
-                None
+            // Ascending is default in MySQL
+            let ord = match part.order {
+                IndexOrder::Descending => Some(sea_query::IndexOrder::Desc),
+                IndexOrder::Ascending | IndexOrder::Unordered => None,
             };
             if pre.is_none() && ord.is_none() {
                 index.col(Alias::new(&part.column));
