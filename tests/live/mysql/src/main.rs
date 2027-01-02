@@ -75,14 +75,21 @@ async fn main() {
         let mut indexes = map[table].indexes.iter();
         indexes.find(|index| index.name == name).unwrap()
     };
-    assert!(!find_index("lineitem", "UNI_lineitem_order_id_cake_id").nullable);
-    assert!(find_index("recipe", "UNI_recipe_cake_id_name").nullable);
+    let nullable: Vec<bool> = find_index("recipe", "UNI_recipe_cake_id_name")
+        .parts
+        .iter()
+        .map(|part| part.nullable)
+        .collect();
+    assert_eq!(nullable, [false, true]);
     if has_functional_index {
         let index = find_index("ingredient", "UNI_ingredient_cake_id_name");
-        assert!(index.nullable);
         assert!(index.functional);
-        let functional: Vec<bool> = index.parts.iter().map(|part| part.functional).collect();
-        assert_eq!(functional, [false, true, true]);
+        let parts: Vec<(bool, bool)> = index
+            .parts
+            .iter()
+            .map(|part| (part.functional, part.nullable))
+            .collect();
+        assert_eq!(parts, [(false, false), (true, true), (true, true)]);
     }
 
     for tbl_create_stmt in tbl_create_stmts.into_iter() {

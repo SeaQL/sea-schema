@@ -75,6 +75,7 @@ mod tests {
         IndexPart {
             column: column.to_owned(),
             functional: false,
+            nullable: false,
             order,
             sub_part,
         }
@@ -85,7 +86,6 @@ mod tests {
             unique: false,
             name: name.to_owned(),
             parts,
-            nullable: false,
             idx_type: IndexType::BTree,
             comment: "".to_owned(),
             functional: false,

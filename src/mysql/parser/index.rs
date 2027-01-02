@@ -29,7 +29,6 @@ impl Iterator for IndexQueryResultParser {
                 if curr.name == index.name {
                     curr.parts.push(index.parts.pop().unwrap());
                     curr.functional |= index.functional;
-                    curr.nullable |= index.nullable;
                 } else {
                     let prev = self.curr.take();
                     self.curr = Some(index);
@@ -59,6 +58,7 @@ pub fn parse_index_query_result(result: IndexQueryResult) -> IndexInfo {
         parts: vec![IndexPart {
             column,
             functional,
+            nullable: result.nullable == "YES",
             order: match result.collation {
                 Some(collation) => match collation.as_str() {
                     "A" => IndexOrder::Ascending,
@@ -69,7 +69,6 @@ pub fn parse_index_query_result(result: IndexQueryResult) -> IndexInfo {
             },
             sub_part: result.sub_part.map(|v| v as u32),
         }],
-        nullable: matches!(result.nullable.as_str(), "YES"),
         idx_type: IndexType::from_str(result.index_type.as_str()).unwrap(),
         comment: result.index_comment,
         functional,
@@ -104,10 +103,10 @@ mod tests {
                 parts: vec![IndexPart {
                     column: "film_id".to_owned(),
                     functional: false,
+                    nullable: false,
                     order: IndexOrder::Ascending,
                     sub_part: None,
                 },],
-                nullable: false,
                 idx_type: IndexType::BTree,
                 comment: "".to_owned(),
                 functional: false,
@@ -139,10 +138,10 @@ mod tests {
                 parts: vec![IndexPart {
                     column: "title".to_owned(),
                     functional: false,
+                    nullable: false,
                     order: IndexOrder::Ascending,
                     sub_part: None,
                 },],
-                nullable: false,
                 idx_type: IndexType::BTree,
                 comment: "".to_owned(),
                 functional: false,
@@ -199,23 +198,25 @@ mod tests {
                     IndexPart {
                         column: "rental_date".to_owned(),
                         functional: false,
+                        nullable: false,
                         order: IndexOrder::Ascending,
                         sub_part: None,
                     },
                     IndexPart {
                         column: "inventory_id".to_owned(),
                         functional: false,
+                        nullable: false,
                         order: IndexOrder::Descending,
                         sub_part: None,
                     },
                     IndexPart {
                         column: "customer_id".to_owned(),
                         functional: false,
+                        nullable: false,
                         order: IndexOrder::Ascending,
                         sub_part: None,
                     },
                 ],
-                nullable: false,
                 idx_type: IndexType::BTree,
                 comment: "".to_owned(),
                 functional: false
@@ -247,10 +248,10 @@ mod tests {
                 parts: vec![IndexPart {
                     column: "location".to_owned(),
                     functional: false,
+                    nullable: false,
                     order: IndexOrder::Ascending,
                     sub_part: Some(32),
                 },],
-                nullable: false,
                 idx_type: IndexType::Spatial,
                 comment: "".to_owned(),
                 functional: false,
@@ -278,7 +279,8 @@ mod tests {
             .next()
             .unwrap();
         assert!(index.functional);
-        assert!(index.nullable);
+        assert!(!index.parts[0].nullable);
+        assert!(index.parts[1].nullable);
         assert!(!index.parts[0].functional);
         assert!(index.parts[1].functional);
         assert_eq!(index.parts[1].column, "concat(`s`,_utf8mb4'x')");
