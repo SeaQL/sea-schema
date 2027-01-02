@@ -1,7 +1,7 @@
 use sea_query::{EscapeBuilder, MysqlQueryBuilder};
 
 /// For expressions in `information_schema`.
-/// MySQL escapes them like string literal and stores their bytes as a character
+///MySQL escapes them like string literal and stores each UTF-8 byte as separate character
 pub(crate) fn parse_mysql_expression(expr: &str) -> String {
     let expr = MysqlQueryBuilder.unescape_string(expr);
     let bytes: Result<Vec<u8>, _> = expr.chars().map(u8::try_from).collect();
