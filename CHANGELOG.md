@@ -14,12 +14,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 ### Bug Fixes
 
 * MySQL write the sort order of every index column, not only of single-column indexes
+* MySQL write functional key parts as expressions, and set `functional` for them
 
 ### Breaking changes
 
 * Postgres `SchemaQueryBuilder::query_columns` selects the columns of all tables in the schema and no longer takes a table, `ColumnQueryResult` has a new field `table_name`
 * Postgres `SchemaQueryBuilder::query_table_constraints` and `query_table_unique_indexes` are replaced by `query_constraints` and `query_unique_indexes`, which select those of all tables in the schema
 * Postgres remove `Constraint::Unique`, unique constraints are discovered from the unique indexes
+* MySQL `IndexPart` has a new field `functional`
+* MySQL `nullable` is moved from `IndexInfo`, which had that of the first part only, to `IndexPart`
 
 ## 0.18.1 - 2026-07-01
 
