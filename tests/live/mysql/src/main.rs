@@ -2,7 +2,7 @@ use pretty_assertions::assert_eq;
 use regex::Regex;
 use sea_schema::mysql::{def::TableDef, discovery::SchemaDiscovery};
 use sea_schema::sea_query::{
-    ColumnDef, Expr, ForeignKey, ForeignKeyAction, Index, MysqlQueryBuilder, Table,
+    ColumnDef, Expr, ForeignKey, ForeignKeyAction, Index, IndexOrder, MysqlQueryBuilder, Table,
     TableCreateStatement, TableName, TableRef,
 };
 use sqlx::{MySql, MySqlPool, Pool};
@@ -22,7 +22,14 @@ async fn main() {
     let connection = setup(&url, "sea-schema").await;
     let mut executor = connection.acquire().await.unwrap();
 
-    let tbl_create_stmts = vec![
+    let system = SchemaDiscovery::new(connection.clone(), "sea-schema")
+        .discover()
+        .await
+        .expect("Error discovering system")
+        .system;
+    let has_functional_index = system.is_mysql() && system.version >= 80013;
+
+    let mut tbl_create_stmts = vec![
         create_bakery_table(),
         create_baker_table(),
         create_customer_table(),
@@ -33,7 +40,11 @@ async fn main() {
         create_parent_table(),
         create_child_table(),
         create_db_types_table(),
+        create_recipe_table(),
     ];
+    if has_functional_index {
+        tbl_create_stmts.push(create_ingredient_table());
+    }
 
     for tbl_create_stmt in tbl_create_stmts.iter() {
         let sql = tbl_create_stmt.to_string(MysqlQueryBuilder);
@@ -59,6 +70,27 @@ async fn main() {
         .iter()
         .map(|table| (table.info.name.clone(), table.clone()))
         .collect();
+
+    let find_index = |table: &str, name: &str| {
+        let mut indexes = map[table].indexes.iter();
+        indexes.find(|index| index.name == name).unwrap()
+    };
+    let nullable: Vec<bool> = find_index("recipe", "UNI_recipe_cake_id_name")
+        .parts
+        .iter()
+        .map(|part| part.nullable)
+        .collect();
+    assert_eq!(nullable, [false, true]);
+    if has_functional_index {
+        let index = find_index("ingredient", "UNI_ingredient_cake_id_name");
+        assert!(index.functional);
+        let parts: Vec<(bool, bool)> = index
+            .parts
+            .iter()
+            .map(|part| (part.functional, part.nullable))
+            .collect();
+        assert_eq!(parts, [(false, false), (true, true), (true, true)]);
+    }
 
     for tbl_create_stmt in tbl_create_stmts.into_iter() {
         let expected_sql = tbl_create_stmt.to_string(MysqlQueryBuilder);
@@ -358,6 +390,52 @@ fn create_db_types_table() -> TableCreateStatement {
         .col(ColumnDef::new("bit_3").bit(Some(32)))
         .col(ColumnDef::new("year").year())
         .primary_key(Index::create().col("id"))
+        .engine("InnoDB")
+        .character_set("utf8mb4")
+        .collate("utf8mb4_general_ci")
+        .to_owned()
+}
+
+/// Only second column of unique index is nullable
+fn create_recipe_table() -> TableCreateStatement {
+    Table::create()
+        .table("recipe")
+        .col(ColumnDef::new("id").integer().not_null().auto_increment())
+        .col(ColumnDef::new("cake_id").integer().not_null())
+        .col(ColumnDef::new("name").string())
+        .primary_key(Index::create().col("id"))
+        .index(
+            Index::create()
+                .unique()
+                .name("UNI_recipe_cake_id_name")
+                .col("cake_id")
+                .col("name"),
+        )
+        .engine("InnoDB")
+        .character_set("utf8mb4")
+        .collate("utf8mb4_general_ci")
+        .to_owned()
+}
+
+/// Expressions are spelled as MySQL prints them
+fn create_ingredient_table() -> TableCreateStatement {
+    Table::create()
+        .table("ingredient")
+        .col(ColumnDef::new("id").integer().not_null().auto_increment())
+        .col(ColumnDef::new("cake_id").integer().not_null())
+        .col(ColumnDef::new("name").string())
+        .primary_key(Index::create().col("id"))
+        .index(
+            Index::create()
+                .unique()
+                .name("UNI_ingredient_cake_id_name")
+                .col("cake_id")
+                .col(Expr::cust("lower(`name`)"))
+                .col((
+                    Expr::cust(r"concat(`name`,_utf8mb4'crème d\'or')"),
+                    IndexOrder::Desc,
+                )),
+        )
         .engine("InnoDB")
         .character_set("utf8mb4")
         .collate("utf8mb4_general_ci")

@@ -1,5 +1,5 @@
 use crate::mysql::def::{IndexInfo, IndexOrder, IndexType};
-use sea_query::{Alias, Iden, Index, IndexCreateStatement, SeaRc};
+use sea_query::{Alias, Expr, Iden, Index, IndexCreateStatement, SeaRc};
 
 impl IndexInfo {
     pub fn write(&self) -> IndexCreateStatement {
@@ -12,14 +12,24 @@ impl IndexInfo {
                 index.unique();
             }
         }
+
         for part in &self.parts {
-            let col = Alias::new(&part.column);
             // Ascending is default in MySQL
             let ord = match part.order {
                 IndexOrder::Descending => Some(sea_query::IndexOrder::Desc),
                 IndexOrder::Ascending | IndexOrder::Unordered => None,
             };
 
+            if part.functional {
+                let expr = Expr::cust(part.column.clone());
+                match ord {
+                    None => index.col(expr),
+                    Some(ord) => index.col((expr, ord)),
+                };
+                continue;
+            }
+
+            let col = Alias::new(&part.column);
             match (part.sub_part, ord) {
                 (None, None) => index.col(col),
                 (None, Some(ord)) => index.col((col, ord)),
@@ -64,6 +74,8 @@ mod tests {
     fn part(column: &str, order: IndexOrder, sub_part: Option<u32>) -> IndexPart {
         IndexPart {
             column: column.to_owned(),
+            functional: false,
+            nullable: false,
             order,
             sub_part,
         }
@@ -74,7 +86,6 @@ mod tests {
             unique: false,
             name: name.to_owned(),
             parts,
-            nullable: false,
             idx_type: IndexType::BTree,
             comment: "".to_owned(),
             functional: false,
@@ -97,6 +108,25 @@ mod tests {
                 ],
             ),
             "CREATE TABLE `post` ( KEY `idx_feed` (`author_id`, `created_at` DESC, `title` (10) DESC) )"
+        );
+    }
+
+    #[test]
+    fn functional_parts() {
+        let functional = |expr, order| IndexPart {
+            functional: true,
+            ..part(expr, order, None)
+        };
+        assert_eq!(
+            write(
+                "idx_title",
+                vec![
+                    part("author_id", IndexOrder::Ascending, None),
+                    functional("lower(`title`)", IndexOrder::Ascending),
+                    functional("(`a` + `b`)", IndexOrder::Descending),
+                ],
+            ),
+            "CREATE TABLE `post` ( KEY `idx_title` (`author_id`, (lower(`title`)), ((`a` + `b`)) DESC) )"
         );
     }
 

@@ -12,8 +12,6 @@ pub struct IndexInfo {
     pub name: String,
     /// The parts composing this index
     pub parts: Vec<IndexPart>,
-    /// Does this index allow null values
-    pub nullable: bool,
     /// BTree (the default), full-text etc
     pub idx_type: IndexType,
     /// User comments
@@ -25,8 +23,12 @@ pub struct IndexInfo {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "with-serde", derive(Serialize, Deserialize))]
 pub struct IndexPart {
-    /// Identifier for this column. If functional is true, may contain expression.
+    /// Identifier for this column, or expression if functional is true
     pub column: String,
+    /// True if this part is an expression (MySQL only)
+    pub functional: bool,
+    /// Can this part contain null
+    pub nullable: bool,
     /// Ascending, descending or unordered
     pub order: IndexOrder,
     /// If the whole column is indexed, this value is null. Otherwise the number indicates number of characters indexed
