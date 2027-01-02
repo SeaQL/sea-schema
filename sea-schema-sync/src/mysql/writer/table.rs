@@ -240,11 +240,13 @@ mod tests {
                         parts: vec![
                             IndexPart {
                                 column: "actor_id".to_owned(),
+                                functional: false,
                                 order: IndexOrder::Ascending,
                                 sub_part: None,
                             },
                             IndexPart {
                                 column: "film_id".to_owned(),
+                                functional: false,
                                 order: IndexOrder::Ascending,
                                 sub_part: None,
                             },
@@ -260,6 +262,7 @@ mod tests {
                         parts: vec![
                             IndexPart {
                                 column: "film_id".to_owned(),
+                                functional: false,
                                 order: IndexOrder::Ascending,
                                 sub_part: None,
                             },
@@ -334,6 +337,7 @@ mod tests {
                     name: "idx_fk_film_id".to_owned(),
                     parts: vec![IndexPart {
                         column: "film_id".to_owned(),
+                        functional: false,
                         order: IndexOrder::Ascending,
                         sub_part: Some(32),
                     },],
@@ -374,6 +378,7 @@ mod tests {
                     name: "idx_fk_film_id".to_owned(),
                     parts: vec![IndexPart {
                         column: "film_id".to_owned(),
+                        functional: false,
                         order: IndexOrder::Descending,
                         sub_part: None,
                     },],

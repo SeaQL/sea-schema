@@ -1,5 +1,6 @@
 use crate::Name;
 use crate::mysql::def::*;
+use crate::mysql::parser::parse_mysql_expression;
 use crate::mysql::query::IndexQueryResult;
 
 pub struct IndexQueryResultParser {
@@ -28,6 +29,7 @@ impl Iterator for IndexQueryResultParser {
                 if curr.name == index.name {
                     curr.parts.push(index.parts.pop().unwrap());
                     curr.functional |= index.functional;
+                    curr.nullable |= index.nullable;
                 } else {
                     let prev = self.curr.take();
                     self.curr = Some(index);
@@ -41,7 +43,12 @@ impl Iterator for IndexQueryResultParser {
     }
 }
 
-pub fn parse_index_query_result(mut result: IndexQueryResult) -> IndexInfo {
+pub fn parse_index_query_result(result: IndexQueryResult) -> IndexInfo {
+    let (column, functional) = match (result.column_name, result.expression) {
+        (Some(column), _) => (column, false),
+        (None, Some(expression)) => (parse_mysql_expression(&expression), true),
+        (None, None) => panic!("index column error"),
+    };
     IndexInfo {
         unique: match result.non_unique {
             0 => true,
@@ -50,13 +57,8 @@ pub fn parse_index_query_result(mut result: IndexQueryResult) -> IndexInfo {
         },
         name: result.index_name,
         parts: vec![IndexPart {
-            column: if result.column_name.is_some() {
-                result.column_name.take().unwrap()
-            } else if result.expression.is_some() {
-                result.expression.take().unwrap()
-            } else {
-                panic!("index column error")
-            },
+            column,
+            functional,
             order: match result.collation {
                 Some(collation) => match collation.as_str() {
                     "A" => IndexOrder::Ascending,
@@ -70,7 +72,7 @@ pub fn parse_index_query_result(mut result: IndexQueryResult) -> IndexInfo {
         nullable: matches!(result.nullable.as_str(), "YES"),
         idx_type: IndexType::from_str(result.index_type.as_str()).unwrap(),
         comment: result.index_comment,
-        functional: result.expression.is_some(),
+        functional,
     }
 }
 
@@ -101,6 +103,7 @@ mod tests {
                 name: "PRIMARY".to_owned(),
                 parts: vec![IndexPart {
                     column: "film_id".to_owned(),
+                    functional: false,
                     order: IndexOrder::Ascending,
                     sub_part: None,
                 },],
@@ -135,6 +138,7 @@ mod tests {
                 name: "idx_title".to_owned(),
                 parts: vec![IndexPart {
                     column: "title".to_owned(),
+                    functional: false,
                     order: IndexOrder::Ascending,
                     sub_part: None,
                 },],
@@ -194,16 +198,19 @@ mod tests {
                 parts: vec![
                     IndexPart {
                         column: "rental_date".to_owned(),
+                        functional: false,
                         order: IndexOrder::Ascending,
                         sub_part: None,
                     },
                     IndexPart {
                         column: "inventory_id".to_owned(),
+                        functional: false,
                         order: IndexOrder::Descending,
                         sub_part: None,
                     },
                     IndexPart {
                         column: "customer_id".to_owned(),
+                        functional: false,
                         order: IndexOrder::Ascending,
                         sub_part: None,
                     },
@@ -239,6 +246,7 @@ mod tests {
                 name: "idx_location".to_owned(),
                 parts: vec![IndexPart {
                     column: "location".to_owned(),
+                    functional: false,
                     order: IndexOrder::Ascending,
                     sub_part: Some(32),
                 },],
@@ -248,5 +256,31 @@ mod tests {
                 functional: false,
             }]
         );
+    }
+
+    #[test]
+    fn test_functional_and_nullable() {
+        let part =
+            |column: Option<&str>, nullable: &str, expression: Option<&str>| IndexQueryResult {
+                index_name: "u".to_owned(),
+                column_name: column.map(str::to_owned),
+                collation: Some("A".to_owned()),
+                nullable: nullable.to_owned(),
+                index_type: "BTREE".to_owned(),
+                expression: expression.map(str::to_owned),
+                ..Default::default()
+            };
+        let results = vec![
+            part(Some("a"), "", None),
+            part(None, "YES", Some(r"concat(`s`,_utf8mb4\'x\')")),
+        ];
+        let index = parse_index_query_results(Box::new(results.into_iter()))
+            .next()
+            .unwrap();
+        assert!(index.functional);
+        assert!(index.nullable);
+        assert!(!index.parts[0].functional);
+        assert!(index.parts[1].functional);
+        assert_eq!(index.parts[1].column, "concat(`s`,_utf8mb4'x')");
     }
 }
