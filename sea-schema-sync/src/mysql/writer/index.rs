@@ -2,7 +2,6 @@ use crate::mysql::def::{IndexInfo, IndexOrder, IndexType};
 use sea_query::{Alias, Iden, Index, IndexCreateStatement, SeaRc};
 
 impl IndexInfo {
-    #[allow(clippy::unnecessary_unwrap)]
     pub fn write(&self) -> IndexCreateStatement {
         let mut index = Index::create();
         if self.name == "PRIMARY" {
@@ -13,22 +12,20 @@ impl IndexInfo {
                 index.unique();
             }
         }
-        for part in self.parts.iter() {
-            let pre = part.sub_part;
+        for part in &self.parts {
+            let col = Alias::new(&part.column);
             // Ascending is default in MySQL
             let ord = match part.order {
                 IndexOrder::Descending => Some(sea_query::IndexOrder::Desc),
                 IndexOrder::Ascending | IndexOrder::Unordered => None,
             };
-            if pre.is_none() && ord.is_none() {
-                index.col(Alias::new(&part.column));
-            } else if pre.is_none() && ord.is_some() {
-                index.col((Alias::new(&part.column), ord.unwrap()));
-            } else if pre.is_some() && ord.is_none() {
-                index.col((Alias::new(&part.column), pre.unwrap()));
-            } else {
-                index.col((Alias::new(&part.column), pre.unwrap(), ord.unwrap()));
-            }
+
+            match (part.sub_part, ord) {
+                (None, None) => index.col(col),
+                (None, Some(ord)) => index.col((col, ord)),
+                (Some(pre), None) => index.col((col, pre)),
+                (Some(pre), Some(ord)) => index.col((col, pre, ord)),
+            };
         }
         match self.idx_type {
             IndexType::BTree => {}
