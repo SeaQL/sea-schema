@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 * Postgres discover the columns, constraints and unique indexes of all tables with one query each https://github.com/SeaQL/sea-schema/pull/176
 
+### Bug Fixes
+
+* MySQL write the sort order of every index column, not only of single-column indexes
+
 ### Breaking changes
 
 * Postgres `SchemaQueryBuilder::query_columns` selects the columns of all tables in the schema and no longer takes a table, `ColumnQueryResult` has a new field `table_name`
